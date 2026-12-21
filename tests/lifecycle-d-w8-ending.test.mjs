@@ -69,7 +69,8 @@ test("(19) the run ends in plain language, never in the envelope", () => {
   assert.ok(summary, "the run has no closing statement");
   assert.equal(summary.component_type, "OutputMessageNode");
   assert.ok(oas.nodes.some((n) => n.$component_ref === "discovery_summary"), "the closing statement is not a step of the flow");
-  assert.ok(hasEdge("discover", "discovery_summary"), "the discovery step does not pass the closing statement");
+  assert.ok(hasEdge("discover", "save_account_pointers"), "the discovery step does not pass the pointer save");
+  assert.ok(hasEdge("save_account_pointers", "discovery_summary"), "the pointer save does not pass the closing statement");
   assert.ok(hasEdge("discovery_summary", "end"), "the closing statement does not lead to the end");
   assert.ok(!hasEdge("discover", "end"), "the run still jumps straight to its end");
   assert.deepEqual(
@@ -105,7 +106,7 @@ test("(19) the discovery step's error envelope never reaches the person", () => 
   assert.deepEqual(codes, [ENVELOPE_CODE], "the discovery step names an envelope the ending does not account for");
   assert.deepEqual(
     (refs.discover?.outputs ?? []).map((o) => o.title),
-    ["accountId", "wasMerged", "apolloOrganizationId"],
+    ["accountId", "wasMerged", "apolloOrganizationId", "crmAccounts"],
     "the discovery step hands on a value the ending does not account for",
   );
   const summary = refs.discovery_summary;
