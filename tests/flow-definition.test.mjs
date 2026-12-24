@@ -13,7 +13,15 @@ const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
 const oas = JSON.parse(readFileSync(join(root, "cinatra/oas.json"), "utf8"));
 const refs = oas.$referenced_components;
 const cinatra = oas.metadata.cinatra;
-const titlesAndTypes = (list) => list.map((entry) => [entry.title, entry.type]);
+const titlesAndTypes = (list) => Object.fromEntries(list.map((entry) => [entry.title, entry.type]));
+
+// The connections as sorted text, so that their place in the file does not count.
+const dataWires = oas.data_flow_connections
+  .map((c) => `${c.source_node.$component_ref}.${c.source_output} > ${c.destination_node.$component_ref}.${c.destination_input}`)
+  .sort();
+const controlWires = oas.control_flow_connections
+  .map((c) => `${c.from_node.$component_ref} > ${c.to_node.$component_ref}`)
+  .sort();
 
 // Every call to the application's model bridge, also inside a flow that another step runs.
 const modelCalls = (value) => {
@@ -26,6 +34,12 @@ const modelCalls = (value) => {
 // input, or it is declared as plumbing; one in neither list is silently left to
 // the caller. The flow that a map step runs for each entry asks nobody: there the
 // lists do not count, and the map step has to be given every input.
+const givenTo = (flow, step) =>
+  new Set(
+    flow.data_flow_connections
+      .filter((edge) => edge.destination_node.$component_ref === step)
+      .map((edge) => edge.destination_input),
+  );
 const openInputs = (flow, at = "", runBy = []) => {
   const open = [];
   for (const [id, component] of Object.entries(flow.$referenced_components ?? {})) {
@@ -37,12 +51,13 @@ const openInputs = (flow, at = "", runBy = []) => {
         if (!settled) open.push(at + id + ": " + title);
       }
     }
+    if (component.component_type === "MapNode" && component.subflow?.component_type === "Flow") {
+      open.push(...openInputs(component.subflow, at + id + ".", [givenTo(flow, id)]));
+    }
     if (component.component_type === "Flow") {
       const steps = Object.entries(flow.$referenced_components)
         .filter(([, c]) => c.component_type === "MapNode" && c.subflow?.$component_ref === id)
-        .map(([step]) => new Set(flow.data_flow_connections
-          .filter((edge) => edge.destination_node.$component_ref === step)
-          .map((edge) => edge.destination_input)));
+        .map(([step]) => givenTo(flow, step));
       open.push(...openInputs(component, at + id + ".", steps));
     }
   }
@@ -71,6 +86,7 @@ test("the model step calls the application's model bridge under this agent's id 
     assert.equal(step, refs[step.id]);
     assert.equal(step.url, "{{CINATRA_BASE_URL}}/api/llm-bridge");
     assert.equal(step.http_method, "POST");
+    assert.deepEqual(step.data.cinatra_llm, cinatra.llm);
     assert.equal(step.data.agent_id, "company-discovery-agent");
     // The bridge finds the skill from the agent id; a path here would bypass that.
     assert.equal(step.data.skill_source_path, undefined);
@@ -78,10 +94,13 @@ test("the model step calls the application's model bridge under this agent's id 
 });
 
 test("the start step asks for these inputs and declares the others as plumbing", () => {
+  assert.equal(oas.start_node.$component_ref, "start");
   const { required, hidden } = refs.start.metadata.cinatra;
+  // The run asks for these one after the other, so their order counts.
   assert.deepEqual(required, ["companyName", "domain"]);
-  assert.deepEqual(hidden, ["apolloLookup", "cinatra_run_id"]);
+  assert.deepEqual([...hidden].sort(), ["apolloLookup", "cinatra_run_id"]);
   assert.deepEqual([...required, ...hidden].sort(), refs.start.inputs.map((i) => i.title).sort());
+  assert.deepEqual(oas.inputs.map((i) => i.title).sort(), refs.start.inputs.map((i) => i.title).sort());
 });
 
 test("every start step input is asked for, declared as plumbing or given by the map step", () => {
@@ -113,14 +132,33 @@ test("an input that the map step does not give is reported, also when it is list
 });
 
 test("the run ends on these values", () => {
-  assert.deepEqual(titlesAndTypes(refs.end.outputs), [
-    ["accountId", "string"],
-    ["wasMerged", "boolean"],
-    ["apolloOrganizationId", "string"],
-  ]);
+  for (const outputs of [refs.end.outputs, oas.outputs]) {
+    assert.deepEqual(titlesAndTypes(outputs), {
+      accountId: "string",
+      wasMerged: "boolean",
+      apolloOrganizationId: "string",
+    });
+  }
 });
 
-test("the flow has 11 data connections and 4 control connections", () => {
-  assert.equal(oas.data_flow_connections.length, 11);
-  assert.equal(oas.control_flow_connections.length, 4);
+test("the steps run in this order and hand on these values", () => {
+  assert.deepEqual(controlWires, [
+    "discover > save_account_pointers",
+    "discovery_summary > end",
+    "save_account_pointers > discovery_summary",
+    "start > discover",
+  ]);
+  assert.deepEqual(dataWires, [
+    "discover.accountId > discovery_summary.accountId",
+    "discover.accountId > end.accountId",
+    "discover.apolloOrganizationId > end.apolloOrganizationId",
+    "discover.crmAccounts > save_account_pointers.iterated_account",
+    "discover.wasMerged > discovery_summary.wasMerged",
+    "discover.wasMerged > end.wasMerged",
+    "start.apolloLookup > discover.apolloLookup",
+    "start.cinatra_run_id > discover.agent_run_id",
+    "start.cinatra_run_id > save_account_pointers.iterated_agent_run_id",
+    "start.companyName > discover.companyName",
+    "start.domain > discover.domain",
+  ]);
 });
