@@ -81,7 +81,7 @@ test("the flow declares no toolboxes", () => {
 
 test("the model step calls the application's model bridge under this agent's id and names no skill path", () => {
   const calls = modelCalls(oas);
-  assert.deepEqual(calls.map((step) => step.id), ["discover"]);
+  assert.deepEqual(calls.map((step) => step.id), ["discover", "write_company"]);
   for (const step of calls) {
     assert.equal(step, refs[step.id]);
     assert.equal(step.url, "{{CINATRA_BASE_URL}}/api/llm-bridge");
@@ -141,24 +141,62 @@ test("the run ends on these values", () => {
   }
 });
 
-test("the steps run in this order and hand on these values", () => {
+test("only the approval path reaches the CRM write and pointer save", () => {
   assert.deepEqual(controlWires, [
-    "discover > save_account_pointers",
+    "company_branch > file_company",
+    "company_branch > no_company",
+    "company_record > company_branch",
+    "discover > company_record",
     "discovery_summary > end",
+    "file_company > keep_original",
+    "keep_original > review_target",
+    "no_company > end",
+    "refuse_review > review_not_approved",
+    "review_answer_branch > refuse_review",
+    "review_answer_branch > write_company",
+    "review_answer_check > review_answer_branch",
+    "review_answer_wrap > review_answer_check",
+    "review_company > review_answer_wrap",
+    "review_not_approved > end",
+    "review_target > review_company",
     "save_account_pointers > discovery_summary",
     "start > discover",
+    "write_company > save_account_pointers",
   ]);
   assert.deepEqual(dataWires, [
-    "discover.accountId > discovery_summary.accountId",
-    "discover.accountId > end.accountId",
-    "discover.apolloOrganizationId > end.apolloOrganizationId",
-    "discover.crmAccounts > save_account_pointers.iterated_account",
-    "discover.wasMerged > discovery_summary.wasMerged",
-    "discover.wasMerged > end.wasMerged",
+    "company_record.apolloOrganizationId > end.apolloOrganizationId",
+    "company_record.content > file_company.content",
+    "company_record.domain > keep_original.domain",
+    "company_record.name > keep_original.name",
+    "company_record.original > keep_original.original",
+    "company_record.recordId > write_company.recordId",
+    "company_record.sourceProvider > keep_original.sourceProvider",
+    "company_record.title > file_company.title",
+    "company_record.verdict > company_branch.verdict",
+    "discover.result > company_record.text",
+    "file_company.artifactId > keep_original.artifactId",
+    "file_company.artifactId > review_answer_wrap.artifactId",
+    "file_company.artifactId > review_target.artifactId",
+    "file_company.representationRevisionId > keep_original.representationRevisionId",
+    "file_company.representationRevisionId > review_target.representationRevisionId",
+    "review_answer_check.targets > write_company.targets",
+    "review_answer_check.verdict > review_answer_branch.verdict",
+    "review_answer_wrap.output > review_answer_check.text",
+    "review_company.reviewDecision > review_answer_wrap.reviewDecision",
+    "review_target.output > review_company.reviewTargets",
     "start.apolloLookup > discover.apolloLookup",
     "start.cinatra_run_id > discover.agent_run_id",
+    "start.cinatra_run_id > file_company.cinatra_run_id",
+    "start.cinatra_run_id > keep_original.cinatra_run_id",
+    "start.cinatra_run_id > refuse_review.cinatra_run_id",
     "start.cinatra_run_id > save_account_pointers.iterated_agent_run_id",
+    "start.cinatra_run_id > write_company.agent_run_id",
     "start.companyName > discover.companyName",
     "start.domain > discover.domain",
+    "write_company.accountId > discovery_summary.accountId",
+    "write_company.accountId > end.accountId",
+    "write_company.crmAccounts > save_account_pointers.iterated_account",
+    "write_company.wasMerged > discovery_summary.wasMerged",
+    "write_company.wasMerged > end.wasMerged",
   ]);
 });

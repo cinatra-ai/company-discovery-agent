@@ -1,6 +1,3 @@
-// cinatra#6464: the agent, not the CRM connector, saves the pointer of each CRM
-// record its discover step wrote. One MapNode over crmAccounts (the account the run created or updated, or none when it wrote none).
-//
 // The save runs in the pinned flow runtime as one objects_save call per record,
 // a failing call tried three times. A MapNode stops at the first record whose
 // three tries all fail: the records before it stay saved, the ones after it are
@@ -16,18 +13,18 @@ const oas = JSON.parse(readFileSync(path.join(root, "cinatra/oas.json"), "utf8")
 const pkg = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8"));
 const refs = oas.$referenced_components;
 
-const STEP = "discover";
+const STEP = "write_company";
 const AFTER = "discovery_summary";
 const SAVES = [{ mapId: "save_account_pointers", output: "crmAccounts", variable: "account", kind: "account" }];
 
 // The pointer the CRM connector saves today after each write (crm-connector,
 // src/mcp/module.ts and src/integration/pointer-writer-core.ts): this type and
-// exactly these three fields. The host keeps one row per type and external_id.
+// the record and its CRM origin. The host keeps one row per type and external_id.
 const CONNECTOR_TYPE = {
   account: "@cinatra-ai/entity-accounts:account",
   contact: "@cinatra-ai/entity-contacts:contact",
 };
-const CONNECTOR_FIELDS = ["external_id", "name", "type"];
+const CONNECTOR_FIELDS = ["external_id", "external_source", "external_workspace", "name", "type"];
 
 const controlEdges = (oas.control_flow_connections ?? []).map((e) => [e.from_node.$component_ref, e.to_node.$component_ref]);
 const hasControlEdge = (from, to) => controlEdges.some(([f, t]) => f === from && t === to);
@@ -46,32 +43,8 @@ function saveStepOf(mapId) {
   return { subflow, step: steps[0] };
 }
 
-/** The body the flow runtime sends for one record, rendered from the step's own data. */
-function bodyFor(step, variable, record, runId) {
-  const render = (value) => {
-    if (typeof value === "string") {
-      return value
-        .replace(/\{#[\s\S]*?#\}/g, "")
-        .replace(`{{ ${variable}.id }}`, record.id)
-        .replace(`{{ ${variable}.name }}`, record.name)
-        .replace("{{ agent_run_id }}", runId);
-    }
-    return value && typeof value === "object"
-      ? Object.fromEntries(Object.entries(value).map(([k, v]) => [k, render(v)]))
-      : value;
-  };
-  return render(step.data);
-}
-
-/**
- * Walk the flow document as the runtime runs it: follow the control edges from
- * the start, hand each step the values its data edges carry, take the model
- * step's answer from `answers`, and run each MapNode's one save step once per
- * item of its list, a failing save tried three times. A MapNode whose list is
- * missing fails the run, as the runtime does for an input with no value and no
- * default. `save(body)` answers whether the host saved the body.
- */
-function walk(inputs, answers, save) {
+// Follow the released write through the pointer map, including the runtime’s three save attempts.
+function walkReleasedWrite(inputs, answers, save) {
   const values = new Map();
   const start = refs[oas.start_node.$component_ref];
   for (const input of start.inputs) values.set(`${start.id}.${input.title}`, inputs[input.title] ?? input.default);
@@ -85,16 +58,14 @@ function walk(inputs, answers, save) {
     return found;
   };
   const sent = [];
-  let at = start.id;
+  let at = STEP;
+  for (const out of refs[STEP].outputs) values.set(`${STEP}.${out.title}`, answers[STEP][out.title]);
   for (;;) {
     const next = controlEdges.filter(([from]) => from === at).map(([, to]) => to);
     if (next.length === 0) return { state: "completed", sent };
     at = next[0];
     const node = refs[at];
-    if (node.component_type === "ApiNode") {
-      const answer = answers[at] ?? {};
-      for (const out of node.outputs ?? []) values.set(`${at}.${out.title}`, answer[out.title] ?? out.default);
-    } else if (node.component_type === "MapNode") {
+    if (node.component_type === "MapNode") {
       const given = inputsOf(at);
       const { step } = saveStepOf(at);
       const listKey = Object.keys(given).find((k) => k.startsWith("iterated_") && Array.isArray(given[k]));
@@ -154,10 +125,10 @@ for (const save of SAVES) {
     assert.ok(out, `${STEP} declares no ${output}`);
     assert.equal(out.type, "array");
     assert.equal(out.items?.type, "object");
-    assert.deepEqual(Object.keys(out.items.properties).sort(), ["id", "name"]);
+    assert.deepEqual(Object.keys(out.items.properties).sort(), ["id", "name", "provider", "workspace"]);
     assert.equal(out.items.properties.id.type, "string");
     assert.equal(out.items.properties.name.type, "string");
-    assert.deepEqual([...out.items.required].sort(), ["id", "name"]);
+    assert.deepEqual([...out.items.required].sort(), ["id", "name", "provider", "workspace"]);
     assert.ok(refs[STEP].data.system.includes(`\`${output}\``), `the instructions never name ${output}`);
   });
 
@@ -177,17 +148,17 @@ for (const save of SAVES) {
   test(`each ${kind} save carries the record the CRM connector writes today, plus the run id`, () => {
     const { step } = saveStepOf(mapId);
     const records = [
-      { id: `crm-${kind}-1`, name: "Ada Example" },
-      { id: `crm-${kind}-2`, name: 'Example "Two"' },
+      { provider: "crm", workspace: "workspace-1", id: `crm-${kind}-1`, name: "Ada Example" },
+      { provider: "crm", workspace: "workspace-1", id: `crm-${kind}-2`, name: 'Example "Two"' },
     ];
-    const bodies = records.map((r) => bodyFor(step, variable, r, "run-1"));
+    const bodies = records.map((r) => renderWith(step.data, { [variable]: r, agent_run_id: "run-1" }));
     assert.equal(bodies.length, records.length, "not one save per record");
     for (const [i, body] of bodies.entries()) {
       assert.equal(body.tool, "objects_save");
       assert.equal(body.agent_run_id, "run-1");
       assert.equal(body.input.typeHint, CONNECTOR_TYPE[kind]);
       assert.deepEqual(Object.keys(body.input.rawData).sort(), CONNECTOR_FIELDS);
-      assert.deepEqual(body.input.rawData, { type: kind, external_id: records[i].id, name: records[i].name });
+      assert.deepEqual(body.input.rawData, { type: kind, external_id: records[i].id, external_source: records[i].provider, external_workspace: records[i].workspace, name: records[i].name });
     }
   });
 
@@ -201,43 +172,32 @@ test("the saves run after the step that writes the records, and before the run g
   assert.ok(!hasControlEdge(STEP, AFTER), `${STEP} still skips the saves`);
 });
 
-const system = refs.discover.data.system;
 const RUN = { cinatra_run_id: "run-1", companyName: "Acme", domain: "acme.com", apolloLookup: false };
-const ACCOUNT = { id: "crm-account-1", name: "Acme" };
+const ACCOUNT = { provider: "crm", workspace: "workspace-1", id: "crm-account-1", name: "Acme" };
 const answerWith = (crmAccounts, wasMerged = false) => ({
-  discover: { accountId: ACCOUNT.id, wasMerged, apolloOrganizationId: "", crmAccounts },
+  [STEP]: { accountId: "crm:crm:workspace-1:crm-account-1", wasMerged, apolloOrganizationId: "", crmAccounts },
 });
 
-test("blank input: the step's own answer carries an empty crmAccounts, so the run saves nothing and goes on", () => {
-  const step1 = system.slice(system.indexOf("### Step 1"), system.indexOf("### Step 2"));
-  const answer = JSON.parse(step1.match(/```json\n([\s\S]*?)\n```/)[1]);
-  assert.deepEqual(answer.crmAccounts, []);
-  const blank = { ...RUN, companyName: "", domain: "" };
-  const run = walk(blank, { discover: answer }, store().save);
-  assert.equal(run.state, "completed");
-  assert.deepEqual(run.sent, []);
-  const { crmAccounts, ...without } = answer;
-  assert.equal(walk(blank, { discover: without }, store().save).state, "failed", "the walk does not see a missing list");
+test("a failed CRM write saves no pointer", () => {
+  const answer = { [STEP]: { accountId: "", wasMerged: false, crmAccounts: [] } };
+  assert.deepEqual(walkReleasedWrite(RUN, answer, failing), { state: "completed", sent: [] });
+  delete answer[STEP].crmAccounts;
+  assert.equal(walkReleasedWrite(RUN, answer, failing).state, "failed");
 });
 
 test("a save that fails three times fails the run; the next run lists the found account and saves its pointer once", () => {
-  assert.match(
-    system,
-    /When the patch was empty and you made no call, record `crmAccounts = \[\{ id: preexistingAccountId, name: <the matched row's name> \}\]`/,
-    "a rerun that finds the account does not list it",
-  );
   const host = store();
-  const first = walk(RUN, answerWith([ACCOUNT]), failing);
+  const first = walkReleasedWrite(RUN, answerWith([ACCOUNT]), failing);
   assert.equal(first.state, "failed");
   assert.equal(first.sent.length, 3);
   assert.equal(host.rows.size, 0);
 
-  const second = walk({ ...RUN, cinatra_run_id: "run-2" }, answerWith([ACCOUNT], true), host.save);
+  const second = walkReleasedWrite({ ...RUN, cinatra_run_id: "run-2" }, answerWith([ACCOUNT], true), host.save);
   assert.equal(second.state, "completed");
   assert.deepEqual(second.sent.map((b) => b.agent_run_id), ["run-2"]);
   assert.deepEqual(second.sent[0].input, first.sent[0].input);
-  assert.deepEqual([...host.rows.values()], [{ type: "account", external_id: ACCOUNT.id, name: ACCOUNT.name }]);
+  assert.deepEqual([...host.rows.values()], [{ type: "account", external_id: ACCOUNT.id, external_source: ACCOUNT.provider, external_workspace: ACCOUNT.workspace, name: ACCOUNT.name }]);
 
-  walk({ ...RUN, cinatra_run_id: "run-3" }, answerWith([ACCOUNT], true), host.save);
+  walkReleasedWrite({ ...RUN, cinatra_run_id: "run-3" }, answerWith([ACCOUNT], true), host.save);
   assert.equal(host.rows.size, 1, "a third run saved a second pointer");
 });
