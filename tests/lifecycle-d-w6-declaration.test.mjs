@@ -65,12 +65,6 @@ test("the manifest claims a gate only when the flow has one", () => {
   if (claimed) assert.equal(real, true);
 });
 
-// ---------------------------------------------------------------------------
-// 6d — the form shows the one thing the person supplies, and 6e — this agent
-// declares nothing: the account it finds or patches is a CRM row, not an
-// artifact.
-// ---------------------------------------------------------------------------
-
 test("6d — the form shows the domain the person supplies", () => {
   const meta = startMeta().metadata?.cinatra ?? {};
   const hidden = new Set(meta.hidden ?? []);
@@ -83,9 +77,17 @@ test("6d — the visible field is the one the form draws", () => {
   assert.equal((startMeta().metadata?.cinatra?.required ?? []).includes("domain"), true);
 });
 
-test("6e — nothing declared: no produces, no binding, no artifact edge", () => {
-  assert.equal(cinatra.produces, undefined);
-  assert.equal(oas.metadata?.cinatra?.produces, undefined);
+test("the company is filed during the run, once", () => {
+  const extension = "@cinatra-ai/crm-artifacts";
+  assert.deepEqual(cinatra.produces, [{ extension, objectTypeId: extension + ":company" }]);
   assert.deepEqual(bindings, []);
-  assert.deepEqual(artifactDependencies, []);
+  assert.equal(artifactDependencies.length, 1);
+  assert.equal(artifactDependencies[0].packageName, extension);
+  assert.equal(artifactDependencies[0].requirement, "required");
+  assert.equal(cinatra.declaredTables, undefined);
+  const crm = cinatra.dependencies.find((d) => d.packageName === "@cinatra-ai/crm-connector");
+  assert.equal(crm.versionConstraint.range, "^0.1.7");
+  assert.equal(cinatra.hasApprovalGates, true);
+  assert.equal(cinatra.riskLevel, "low");
+  assert.deepEqual(approvalNodes(oas), ["review_company"]);
 });
