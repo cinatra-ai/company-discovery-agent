@@ -49,6 +49,7 @@ test("the pointer has the decoded parts of the ID", () => {
     ["crm:hub%3Aeu:team%20a:42%2F7", "Acme `West`", ["hub:eu", "team a", "42/7"]],
     ["crm:hub:team%20b:42%2F7", "Acme", ["hub", "team b", "42/7"]],
     ["crm:hub::9", "", ["hub", "", "9"]],
+    ["crm:p:team/a:7", "Acme", ["p", "team/a", "7"]],
     ["crm:hub:M%C3%BCnchen%20%E2%82%AC%F0%9F%98%80:a%253Ab", "Acme", ["hub", "München €😀", "a%3Ab"]],
     ...whole.flatMap((text) => [encodeURIComponent(text), encodeURIComponent(text).toLowerCase()].map((part) => [`crm:hub:team:${part}`, "Acme", ["hub", "team", text]])),
   ]) {

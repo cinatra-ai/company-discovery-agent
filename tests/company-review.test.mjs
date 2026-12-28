@@ -29,7 +29,7 @@ test("search only reads and an empty result skips filing and both cards", () => 
   assert.deepEqual(search.data, {
     agent_id: "company-discovery-agent",
     agent_run_id: "{{ agent_run_id }}",
-    cinatra_llm: { preferredProvider: "openai", preferredModel: "gpt-5.5" },
+    cinatra_llm: { preferredProvider: "openai" },
     toolbox_ids: ["cinatra-mcp", "web_search"],
     user: "Company name: {{ companyName }}\nDomain: {{ domain }}\nApollo lookup: {{ apolloLookup }}",
     system: [
@@ -90,7 +90,9 @@ test("a web result whose row holds a CRM ID is not filed", () => {
   for (const original of [{ id }, { id: ` ${id}\n` }, { id, name: "Acme" }, { url: "https://example.com", accountId: id }, { hits: [{ account: { id } }] },
     { accounts: { [id]: { name: "Acme" } } }, { [` ${id}\n`]: null }, { hits: [[{ [id]: 1 }], [[id]]] },
     // The CRM connector also gives its answer as JSON inside a text.
-    { content: [{ type: "text", text: JSON.stringify({ accounts: [{ id }] }) }] }, { text: JSON.stringify({ text: JSON.stringify([{ id }]) }) }, { text: `See ${id}, please.` }]) {
+    { content: [{ type: "text", text: JSON.stringify({ accounts: [{ id }] }) }] }, { text: JSON.stringify({ text: JSON.stringify([{ id }]) }) }, { text: `See ${id}, please.` },
+    // Every ID that the pointer step accepts is found here too.
+    { id: "crm:p:team/a:7" }, { id: "crm:p::7" }, { text: JSON.stringify({ id: "crm:p:team/a:7" }) }]) {
     assert.equal(next("company_branch", web(original).verdict), "no_company", JSON.stringify(original));
   }
   // The same for any other field of the result.

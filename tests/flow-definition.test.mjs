@@ -72,7 +72,7 @@ test("the definition is an Agent Spec 26.1.0 flow that names this package", () =
 });
 
 test("the flow asks for this model and nothing else", () => {
-  assert.deepEqual(cinatra.llm, { preferredProvider: "openai", preferredModel: "gpt-5.5" });
+  assert.deepEqual(cinatra.llm, { preferredProvider: "openai" });
 });
 
 test("the flow declares no toolboxes", () => {
@@ -263,14 +263,15 @@ test("every call that takes a pattern is found, however it is written", () => {
 
 test("the flow programs use these patterns and no others, and each check of a value is held to the whole text", () => {
   // The flow has them as jq text, so each backslash stands twice.
-  const CRM_ID = String.raw`\\Acrm:[^:\\s]+:[^:\\s]*:[^:\\s]+\\z`;
+  // The form of an ID has one definition: a value is an ID when it is of this form as a whole, and a web
+  // result holds one when any of its texts has this form somewhere.
+  const WHOLE_ID = String.raw`code: "\\A" + crmForm + "\\z"`;
+  const ID_INSIDE = "code: crmForm";
   const UTF8 = String.raw`\\A([^%]|%[0-7][0-9a-f]|%(c[2-9a-f]|d[0-9a-f])%[89ab][0-9a-f]|%e0%[ab][0-9a-f]%[89ab][0-9a-f]|%e[1-9a-cef](%[89ab][0-9a-f]){2}|%ed%[89][0-9a-f]%[89ab][0-9a-f]|%f0%[9ab][0-9a-f](%[89ab][0-9a-f]){2}|%f[1-3](%[89ab][0-9a-f]){3}|%f4%8[0-9a-f](%[89ab][0-9a-f]){2})*\\z`;
   const NOT_BLANK = String.raw`\\S`;
-  // An ID anywhere in a text, in the letters the CRM connector writes it with.
-  const CRM_ID_INSIDE = String.raw`crm:[\\w.!~*'()%-]+:[\\w.!~*'()%-]*:[\\w.!~*'()%-]+`;
   const NO_SPACE = String.raw`\\A\\S+\\z`;
   // One check reads the CRM IDs in both programs: the escapes of an ID and what is decoded, then the form.
-  const ID = ["(?<s>(%[0-9A-Fa-f]{2})+)", "%(..)", UTF8, CRM_ID, ":"];
+  const ID = ["(?<s>(%[0-9A-Fa-f]{2})+)", "%(..)", UTF8, WHOLE_ID, ":"];
   // Each program for itself, in the order it has them.
   const patterns = {};
   for (const [id, step] of Object.entries(refs)) {
@@ -280,7 +281,7 @@ test("the flow programs use these patterns and no others, and each check of a va
     }
   }
   assert.deepEqual(patterns, {
-    "company_record.verdict": [...ID, CRM_ID_INSIDE, NOT_BLANK],
+    "company_record.verdict": [...ID, ID_INSIDE, NOT_BLANK],
     "company_record.title": [NOT_BLANK],
     // The ID of the item, then the ID of its version.
     "review_answer_check.verdict": [NO_SPACE, NO_SPACE],
@@ -288,6 +289,20 @@ test("the flow programs use these patterns and no others, and each check of a va
     "review_answer_check.update": [NOT_BLANK],
     "account_pointer.crmAccounts": ID,
   });
+});
+
+test("every program that reads an ID of the CRM has the one definition of its form", () => {
+  const definition = String.raw`def crmForm: "crm:[^:\\s]+:[^:\\s]*:[^:\\s]+"; def scoped: type == "string" and test("\\A" + crmForm + "\\z") and utf8; `;
+  const readers = [];
+  for (const [id, step] of Object.entries(refs)) {
+    for (const [title, program] of Object.entries(step.output_values ?? {})) {
+      if (!/crm:|crmForm|scoped|crmIds/.test(program)) continue;
+      readers.push(`${id}.${title}`);
+      assert.equal(program.split(definition).length, 2, `${id}.${title}`);
+      assert.doesNotMatch(program.replace(definition, ""), /crm:|def (crmForm|scoped)\b/, `${id}.${title}`);
+    }
+  }
+  assert.deepEqual(readers, ["company_record.verdict", "account_pointer.crmAccounts"]);
 });
 
 test("the verdict and the targets come from the same check of the review", () => {
