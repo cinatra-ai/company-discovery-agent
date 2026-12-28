@@ -74,9 +74,11 @@ test("a web result whose row holds a CRM ID is not filed", () => {
   const id = "crm:provider:workspace:42";
   const web = (original) => extract(steps.company_record, { name: "Acme", domain: "example.com", sourceProvider: "web", original });
   assert.equal(web({ url: "https://example.com", text: "crm: tools for sales" }).verdict, "found");
-  for (const original of [{ id }, { id, name: "Acme" }, { url: "https://example.com", accountId: id }, { hits: [{ account: { id } }] }]) {
+  for (const original of [{ id }, { id: ` ${id}\n` }, { id, name: "Acme" }, { url: "https://example.com", accountId: id }, { hits: [{ account: { id } }] }]) {
     assert.equal(next("company_branch", web(original).verdict), "no_company", JSON.stringify(original));
   }
+  const crm = (value) => extract(steps.company_record, { name: "Acme", domain: "example.com", sourceProvider: "crm", original: { id: value } }).verdict;
+  assert.deepEqual([crm(id), crm(`${id} `), crm(`${id}\n`)], ["found", "empty", "empty"]);
 });
 
 test("only a single approved revision of the filed company reaches the publish card", () => {
@@ -132,4 +134,11 @@ test("the card shows the item alone and the only write names nothing else", () =
   assert.match(write.data.system, /crm_account_update when Update is true or crm_account_create when it is false, exactly once/);
   assert.match(write.data.system, /Pass only \{"artifactId": targets\[0\].artifactId, "representationRevisionId": targets\[0\].representationRevisionId\}/);
   assert.doesNotMatch(write.data.system, /recordJson|domainName|patch/);
+});
+
+test("the tools the flow calls on every review are required", () => {
+  const { cinatra } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+  for (const tool of ["extension_data", "run_refuse"]) {
+    assert.equal(cinatra.consumes.find((c) => c.primitive === tool)?.requirement, "required", tool);
+  }
 });

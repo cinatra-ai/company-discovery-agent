@@ -173,9 +173,11 @@ test("the saves run after the step that writes the records, and before the run g
 });
 
 const RUN = { cinatra_run_id: "run-1", companyName: "Acme", domain: "acme.com", apolloLookup: false };
-const ACCOUNT = { provider: "crm", workspace: "workspace-1", id: "crm-account-1", name: "Acme" };
+/** The scoped id as the CRM returns it, with encoded components, and the pointer the instructions make of it. */
+const SCOPED_ID = "crm:hub%3Aeu:team%20a:42%2F7";
+const ACCOUNT = { provider: "hub:eu", workspace: "team a", id: "42/7", name: "Acme" };
 const answerWith = (crmAccounts, wasMerged = false) => ({
-  [STEP]: { accountId: "crm:crm:workspace-1:crm-account-1", wasMerged, apolloOrganizationId: "", crmAccounts },
+  [STEP]: { accountId: SCOPED_ID, wasMerged, apolloOrganizationId: "", crmAccounts },
 });
 
 // The write step is a model step: its instructions are the contract. The two tests below take the answer the
@@ -190,13 +192,15 @@ function failureAnswer() {
 }
 
 /** The answer the instructions name for a confirmed write: one pointer, for an updated account as for a new one. */
-function successAnswer(account, update) {
+function successAnswer(name, update) {
   assert.match(
     system,
     /On success return accountId exactly as returned, wasMerged true for update and false for create, and `crmAccounts` as an array with one pointer\. /,
   );
   assert.match(system, /Return \{id, provider, workspace, name\} with the decoded record id, provider and workspace/);
-  return answerWith([account], update);
+  assert.match(system, /The returned accountId has the form crm:provider:workspace:id\. Split on colons first and percent-decode each component once for the pointer only\./);
+  const [, provider, workspace, id] = SCOPED_ID.split(":").map(decodeURIComponent);
+  return answerWith([{ id, provider, workspace, name }], update);
 }
 
 test("a failed CRM write saves no pointer", () => {
@@ -210,17 +214,17 @@ test("a failed CRM write saves no pointer", () => {
 
 test("a save that fails three times fails the run; the next run lists the found account and saves its pointer once", () => {
   const host = store();
-  const first = walkReleasedWrite(RUN, successAnswer(ACCOUNT, false), failing);
+  const first = walkReleasedWrite(RUN, successAnswer(ACCOUNT.name, false), failing);
   assert.equal(first.state, "failed");
   assert.equal(first.sent.length, 3);
   assert.equal(host.rows.size, 0);
 
-  const second = walkReleasedWrite({ ...RUN, cinatra_run_id: "run-2" }, successAnswer(ACCOUNT, true), host.save);
+  const second = walkReleasedWrite({ ...RUN, cinatra_run_id: "run-2" }, successAnswer(ACCOUNT.name, true), host.save);
   assert.equal(second.state, "completed");
   assert.deepEqual(second.sent.map((b) => b.agent_run_id), ["run-2"]);
   assert.deepEqual(second.sent[0].input, first.sent[0].input);
   assert.deepEqual([...host.rows.values()], [{ type: "account", external_id: ACCOUNT.id, external_source: ACCOUNT.provider, external_workspace: ACCOUNT.workspace, name: ACCOUNT.name }]);
 
-  walkReleasedWrite({ ...RUN, cinatra_run_id: "run-3" }, successAnswer(ACCOUNT, true), host.save);
+  walkReleasedWrite({ ...RUN, cinatra_run_id: "run-3" }, successAnswer(ACCOUNT.name, true), host.save);
   assert.equal(host.rows.size, 1, "a third run saved a second pointer");
 });

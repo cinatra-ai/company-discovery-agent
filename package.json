@@ -66,11 +66,11 @@
       },
       {
         "primitive": "extension_data",
-        "requirement": "optional"
+        "requirement": "required"
       },
       {
         "primitive": "run_refuse",
-        "requirement": "optional"
+        "requirement": "required"
       }
     ],
     "packageType": "agent",
