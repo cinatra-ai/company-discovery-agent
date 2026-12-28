@@ -20,7 +20,7 @@ const dataWires = oas.data_flow_connections
   .map((c) => `${c.source_node.$component_ref}.${c.source_output} > ${c.destination_node.$component_ref}.${c.destination_input}`)
   .sort();
 const controlWires = oas.control_flow_connections
-  .map((c) => `${c.from_node.$component_ref} > ${c.to_node.$component_ref}`)
+  .map((c) => `${c.from_node.$component_ref}${c.from_branch ? `[${c.from_branch}]` : ""} > ${c.to_node.$component_ref}`)
   .sort();
 
 // Every call to the application's model bridge, also inside a flow that another step runs.
@@ -81,7 +81,7 @@ test("the flow declares no toolboxes", () => {
 
 test("the model step calls the application's model bridge under this agent's id and names no skill path", () => {
   const calls = modelCalls(oas);
-  assert.deepEqual(calls.map((step) => step.id), ["discover"]);
+  assert.deepEqual(calls.map((step) => step.id), ["discover", "write_company"]);
   for (const step of calls) {
     assert.equal(step, refs[step.id]);
     assert.equal(step.url, "{{CINATRA_BASE_URL}}/api/llm-bridge");
@@ -141,24 +141,88 @@ test("the run ends on these values", () => {
   }
 });
 
-test("the steps run in this order and hand on these values", () => {
+test("only the approval path reaches the CRM write and pointer save", () => {
   assert.deepEqual(controlWires, [
-    "discover > save_account_pointers",
+    "account_pointer > save_account_pointers",
+    "account_written > account_pointer",
+    "company_branch[default] > no_company",
+    "company_branch[found] > file_company",
+    "company_record > company_branch",
+    "discover > company_record",
     "discovery_summary > end",
+    "file_company > keep_original",
+    "keep_original > review_target",
+    "no_company > end",
+    "refuse_review > review_not_approved",
+    "review_answer_branch[approved] > write_company",
+    "review_answer_branch[default] > refuse_review",
+    "review_answer_check > review_answer_branch",
+    "review_answer_wrap > review_answer_check",
+    "review_company > review_answer_wrap",
+    "review_not_approved > end",
+    "review_target > review_company",
     "save_account_pointers > discovery_summary",
     "start > discover",
+    "write_company > account_written",
   ]);
   assert.deepEqual(dataWires, [
-    "discover.accountId > discovery_summary.accountId",
-    "discover.accountId > end.accountId",
-    "discover.apolloOrganizationId > end.apolloOrganizationId",
-    "discover.crmAccounts > save_account_pointers.iterated_account",
-    "discover.wasMerged > discovery_summary.wasMerged",
-    "discover.wasMerged > end.wasMerged",
+    "account_pointer.crmAccounts > save_account_pointers.iterated_account",
+    "account_written.output > account_pointer.text",
+    "company_record.apolloOrganizationId > end.apolloOrganizationId",
+    "company_record.content > file_company.content",
+    "company_record.domain > keep_original.domain",
+    "company_record.name > keep_original.name",
+    "company_record.original > keep_original.original",
+    "company_record.recordId > review_answer_wrap.recordId",
+    "company_record.sourceProvider > keep_original.sourceProvider",
+    "company_record.title > file_company.title",
+    "company_record.verdict > company_branch.verdict",
+    "discover.result > company_record.text",
+    "file_company.artifactId > keep_original.artifactId",
+    "file_company.artifactId > review_answer_wrap.artifactId",
+    "file_company.artifactId > review_target.artifactId",
+    "file_company.representationRevisionId > keep_original.representationRevisionId",
+    "file_company.representationRevisionId > review_target.representationRevisionId",
+    "review_answer_check.targets > write_company.targets",
+    "review_answer_check.update > write_company.update",
+    "review_answer_check.verdict > review_answer_branch.verdict",
+    "review_answer_wrap.output > review_answer_check.text",
+    "review_company.reviewDecision > review_answer_wrap.reviewDecision",
+    "review_target.output > review_company.reviewTargets",
     "start.apolloLookup > discover.apolloLookup",
     "start.cinatra_run_id > discover.agent_run_id",
+    "start.cinatra_run_id > file_company.cinatra_run_id",
+    "start.cinatra_run_id > keep_original.cinatra_run_id",
+    "start.cinatra_run_id > refuse_review.cinatra_run_id",
     "start.cinatra_run_id > save_account_pointers.iterated_agent_run_id",
+    "start.cinatra_run_id > write_company.agent_run_id",
     "start.companyName > discover.companyName",
     "start.domain > discover.domain",
+    "write_company.accountId > account_written.accountId",
+    "write_company.accountId > discovery_summary.accountId",
+    "write_company.accountId > end.accountId",
+    "write_company.accountName > account_written.accountName",
+    "write_company.wasMerged > discovery_summary.wasMerged",
+    "write_company.wasMerged > end.wasMerged",
   ]);
+});
+
+test("the flow programs use these patterns and no others, and each check of a value is held to the whole text", () => {
+  // The flow has them as jq text, so each backslash stands twice.
+  const CRM_ID = String.raw`\\Acrm:[^:\\s]+:[^:\\s]*:[^:\\s]+\\z`;
+  const UTF8 = String.raw`\\A([^%]|%[0-7][0-9a-f]|%(c[2-9a-f]|d[0-9a-f])%[89ab][0-9a-f]|%e0%[ab][0-9a-f]%[89ab][0-9a-f]|%e[1-9a-cef](%[89ab][0-9a-f]){2}|%ed%[89][0-9a-f]%[89ab][0-9a-f]|%f0%[9ab][0-9a-f](%[89ab][0-9a-f]){2}|%f[1-3](%[89ab][0-9a-f]){3}|%f4%8[0-9a-f](%[89ab][0-9a-f]){2})*\\z`;
+  const NOT_BLANK = String.raw`\\S`;
+  // One check reads the CRM IDs in every step: the escapes of an ID and what is decoded, then the form.
+  const ID = ["(?<s>(%[0-9A-Fa-f]{2})+)", "%(..)", UTF8, CRM_ID, ":"];
+  const patterns = {};
+  for (const [id, step] of Object.entries(refs)) {
+    const found = Object.values(step.output_values ?? {}).flatMap((program) => [...program.matchAll(/"((?:[^"\\]|\\.)*)"/g)]
+      .filter((m) => /\b(?:test|match|capture|scan|splits?|g?sub)\($/.test(program.slice(0, m.index))).map((m) => m[1]));
+    if (found.length > 0) patterns[id] = [...new Set(found)].sort();
+  }
+  assert.deepEqual(patterns, {
+    company_record: [...ID, NOT_BLANK, String.raw`\\A\\s+|\\s+\\z`].sort(),
+    review_answer_check: [NOT_BLANK, String.raw`\\A\\S+\\z`].sort(),
+    account_pointer: [...ID].sort(),
+  });
 });

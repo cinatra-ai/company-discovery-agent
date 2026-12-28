@@ -1,8 +1,8 @@
 {
   "name": "@cinatra-ai/company-discovery-agent",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "license": "Apache-2.0",
-  "description": "Stateless leaf agent that takes a company name and/or domain and returns a normalized accountId through the crm_* facade, optionally enriched with an Apollo organization id. Dedups via crm_account_search on websiteHost.",
+  "description": "Finds a company for review and writes the released revision to the CRM.",
   "type": "module",
   "files": [
     "cinatra"
@@ -27,16 +27,50 @@
         "edgeType": "runtime",
         "versionConstraint": {
           "kind": "semver-range",
-          "range": "^0.1.6"
+          "range": "^0.1.7"
         },
         "requirement": "required",
         "kind": "connector"
+      },
+      {
+        "packageName": "@cinatra-ai/crm-artifacts",
+        "edgeType": "runtime",
+        "versionConstraint": {
+          "kind": "semver-range",
+          "range": "^0.1.1"
+        },
+        "requirement": "required",
+        "kind": "artifact"
       }
     ],
     "consumes": [
       {
         "primitive": "apollo_administration_get",
         "requirement": "optional"
+      },
+      {
+        "primitive": "crm_account_search",
+        "requirement": "required"
+      },
+      {
+        "primitive": "crm_account_create",
+        "requirement": "required"
+      },
+      {
+        "primitive": "crm_account_update",
+        "requirement": "required"
+      },
+      {
+        "primitive": "objects_save",
+        "requirement": "required"
+      },
+      {
+        "primitive": "extension_data",
+        "requirement": "required"
+      },
+      {
+        "primitive": "run_refuse",
+        "requirement": "required"
       }
     ],
     "packageType": "agent",
@@ -45,9 +79,15 @@
     "sourceVersionId": "edc8fc0f-6aef-4795-941b-cc02e88e18e8",
     "sourceVersionNumber": 1,
     "riskLevel": "low",
-    "hasApprovalGates": false,
+    "hasApprovalGates": true,
     "toolAccess": [],
-    "ownerOrgId": null
+    "ownerOrgId": null,
+    "produces": [
+      {
+        "extension": "@cinatra-ai/crm-artifacts",
+        "objectTypeId": "@cinatra-ai/crm-artifacts:company"
+      }
+    ]
   },
   "scripts": {
     "test": "node --test tests/*.test.mjs"
