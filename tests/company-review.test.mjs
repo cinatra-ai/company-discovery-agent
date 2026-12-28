@@ -88,7 +88,9 @@ test("a web result whose row holds a CRM ID is not filed", () => {
   assert.equal(web({ url: "https://example.com", text: "crm: tools for sales" }).verdict, "found");
   assert.equal(web({ url: "https://example.com", text: "crm: sales: service: support" }).verdict, "found");
   for (const original of [{ id }, { id: ` ${id}\n` }, { id, name: "Acme" }, { url: "https://example.com", accountId: id }, { hits: [{ account: { id } }] },
-    { accounts: { [id]: { name: "Acme" } } }, { [` ${id}\n`]: null }, { hits: [[{ [id]: 1 }], [[id]]] }]) {
+    { accounts: { [id]: { name: "Acme" } } }, { [` ${id}\n`]: null }, { hits: [[{ [id]: 1 }], [[id]]] },
+    // The CRM connector also gives its answer as JSON inside a text.
+    { content: [{ type: "text", text: JSON.stringify({ accounts: [{ id }] }) }] }, { text: JSON.stringify({ text: JSON.stringify([{ id }]) }) }, { text: `See ${id}, please.` }]) {
     assert.equal(next("company_branch", web(original).verdict), "no_company", JSON.stringify(original));
   }
   // The same for any other field of the result.
