@@ -178,8 +178,31 @@ const answerWith = (crmAccounts, wasMerged = false) => ({
   [STEP]: { accountId: "crm:crm:workspace-1:crm-account-1", wasMerged, apolloOrganizationId: "", crmAccounts },
 });
 
+// The write step is a model step: its instructions are the contract. The two tests below take the answer the
+// instructions ask for, and feed the flow nothing that they do not ask for.
+const system = refs[STEP].data.system;
+
+/** The answer the instructions name for a write that failed or was not made. */
+function failureAnswer() {
+  const stated = system.match(/On failure or without a single target return (\{.*\})\.$/);
+  assert.ok(stated, "the instructions name no answer for a failed write");
+  return JSON.parse(stated[1]);
+}
+
+/** The answer the instructions name for a confirmed write: one pointer, for an updated account as for a new one. */
+function successAnswer(account, update) {
+  assert.match(
+    system,
+    /On success return accountId exactly as returned, wasMerged true for update and false for create, and `crmAccounts` as an array with one pointer\. /,
+  );
+  assert.match(system, /Return \{id, provider, workspace, name\} with the decoded record id, provider and workspace/);
+  return answerWith([account], update);
+}
+
 test("a failed CRM write saves no pointer", () => {
-  const answer = { [STEP]: { accountId: "", wasMerged: false, crmAccounts: [] } };
+  const answer = { [STEP]: failureAnswer() };
+  assert.deepEqual(Object.keys(answer[STEP]).sort(), refs[STEP].outputs.map((o) => o.title).sort());
+  assert.equal(answer[STEP].accountId, "");
   assert.deepEqual(walkReleasedWrite(RUN, answer, failing), { state: "completed", sent: [] });
   delete answer[STEP].crmAccounts;
   assert.equal(walkReleasedWrite(RUN, answer, failing).state, "failed");
@@ -187,17 +210,17 @@ test("a failed CRM write saves no pointer", () => {
 
 test("a save that fails three times fails the run; the next run lists the found account and saves its pointer once", () => {
   const host = store();
-  const first = walkReleasedWrite(RUN, answerWith([ACCOUNT]), failing);
+  const first = walkReleasedWrite(RUN, successAnswer(ACCOUNT, false), failing);
   assert.equal(first.state, "failed");
   assert.equal(first.sent.length, 3);
   assert.equal(host.rows.size, 0);
 
-  const second = walkReleasedWrite({ ...RUN, cinatra_run_id: "run-2" }, answerWith([ACCOUNT], true), host.save);
+  const second = walkReleasedWrite({ ...RUN, cinatra_run_id: "run-2" }, successAnswer(ACCOUNT, true), host.save);
   assert.equal(second.state, "completed");
   assert.deepEqual(second.sent.map((b) => b.agent_run_id), ["run-2"]);
   assert.deepEqual(second.sent[0].input, first.sent[0].input);
   assert.deepEqual([...host.rows.values()], [{ type: "account", external_id: ACCOUNT.id, external_source: ACCOUNT.provider, external_workspace: ACCOUNT.workspace, name: ACCOUNT.name }]);
 
-  walkReleasedWrite({ ...RUN, cinatra_run_id: "run-3" }, answerWith([ACCOUNT], true), host.save);
+  walkReleasedWrite({ ...RUN, cinatra_run_id: "run-3" }, successAnswer(ACCOUNT, true), host.save);
   assert.equal(host.rows.size, 1, "a third run saved a second pointer");
 });

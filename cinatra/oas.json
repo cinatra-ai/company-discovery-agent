@@ -895,7 +895,7 @@
       "input_mapping": {},
       "output_mapping": {},
       "output_values": {
-        "verdict": "if type == \"object\" and (.original | type == \"object\" and length > 0) and ((.sourceProvider == \"crm\" and (.original.id | type == \"string\" and test(\"^crm:[^:]+:[^:]*:[^:]+$\"))) or .sourceProvider == \"web\") and ([.name,.domain] | any(type == \"string\" and test(\"\\\\S\"))) then \"found\" else \"empty\" end",
+        "verdict": "if type == \"object\" and (.original | type == \"object\" and length > 0) and ((.sourceProvider == \"crm\" and (.original.id | type == \"string\" and test(\"^crm:[^:]+:[^:]*:[^:]+$\"))) or (.sourceProvider == \"web\" and ([.original | .. | strings | select(test(\"^crm:[^:]+:[^:]*:[^:]+$\"))] | length == 0))) and ([.name,.domain] | any(type == \"string\" and test(\"\\\\S\"))) then \"found\" else \"empty\" end",
         "title": "[.name,.domain] | map(select(type == \"string\" and test(\"\\\\S\"))) | first // \"\"",
         "content": "{cinatraCrmRecord: 1, kind: \"company\", crmId: (if .sourceProvider == \"crm\" then .original.id else null end), name, domain, website, industry, employeeCount, location, linkedinUrl, description, source: {provider: .sourceProvider, id: null, retrievedAt: .retrievedAt}} | tojson",
         "original": ".original | tojson",

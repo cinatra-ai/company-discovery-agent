@@ -44,7 +44,7 @@ test("one company is filed under the run and its original stays in the artifact 
     website: null, industry: null, employeeCount: null, location: null, linkedinUrl: null,
     description: null, source: { provider: "crm", id: null, retrievedAt: null },
   });
-  const web = extract(steps.company_record, { ...result, sourceProvider: "web" });
+  const web = extract(steps.company_record, { ...result, sourceProvider: "web", original: { url: "https://example.com" } });
   assert.equal(web.recordId, "");
   assert.equal(JSON.parse(web.content).crmId, null);
   assert.equal(web.verdict, "found");
@@ -68,6 +68,15 @@ test("one company is filed under the run and its original stays in the artifact 
     source_provider: "{{ sourceProvider }}", source_json: "{{ original }}",
     name: "{{ name }}", domain: "{{ domain }}",
   });
+});
+
+test("a web result whose row holds a CRM ID is not filed", () => {
+  const id = "crm:provider:workspace:42";
+  const web = (original) => extract(steps.company_record, { name: "Acme", domain: "example.com", sourceProvider: "web", original });
+  assert.equal(web({ url: "https://example.com", text: "crm: tools for sales" }).verdict, "found");
+  for (const original of [{ id }, { id, name: "Acme" }, { url: "https://example.com", accountId: id }, { hits: [{ account: { id } }] }]) {
+    assert.equal(next("company_branch", web(original).verdict), "no_company", JSON.stringify(original));
+  }
 });
 
 test("only a single approved revision of the filed company reaches the publish card", () => {
