@@ -93,6 +93,17 @@ test("the model step calls the application's model bridge under this agent's id 
   }
 });
 
+test("the filing, the kept original and the refusal are calls to the application's passthrough", () => {
+  for (const id of ["file_company", "keep_original", "refuse_review"]) {
+    assert.deepEqual([refs[id].component_type, refs[id].url, refs[id].http_method], ["ApiNode", "{{CINATRA_BASE_URL}}/api/agents/passthrough", "POST"], id);
+  }
+});
+
+test("the flow lists each step that its connections name, once", () => {
+  const named = oas.control_flow_connections.flatMap((c) => [c.from_node.$component_ref, c.to_node.$component_ref]);
+  assert.deepEqual(oas.nodes.map((n) => n.$component_ref).sort(), [...new Set(named)].sort());
+});
+
 test("the start step asks for these inputs and declares the others as plumbing", () => {
   assert.equal(oas.start_node.$component_ref, "start");
   const { required, hidden } = refs.start.metadata.cinatra;

@@ -28,8 +28,11 @@ test("the write step gets the released target and the update flag, and gives the
   const { outputs, data } = refs.write_company;
   assert.equal(data.user, "{# pyagentspec-input-hint: {{ targets }} {{ update }} #}Released company: {{ targets | tojson }}\nUpdate: {{ update | tojson }}");
   assert.deepEqual(outputs, [{ title: "accountId", type: "string" }, { title: "accountName", type: "string" }, { title: "wasMerged", type: "boolean" }]);
-  assert.ok(data.system.endsWith("On success return accountId exactly as the CRM returned it, accountName as the name the CRM returned, and wasMerged true for update and false for create. Never guess a value. On failure or without a single target return {\"accountId\":\"\",\"accountName\":\"\",\"wasMerged\":false}."));
-  assert.doesNotMatch(data.system, /percent-decode|pointer|workspace/);
+  assert.equal(data.agent_run_id, "{{ agent_run_id }}");
+  assert.equal(data.system, [
+    "Use only the single released target. If there is not exactly one target, make no call. Call crm_account_update when Update is true or crm_account_create when it is false, exactly once. Pass only {\"artifactId\": targets[0].artifactId, \"representationRevisionId\": targets[0].representationRevisionId}. The host reads every value from that revision, the ID of an existing account included. Never retry or switch tools.",
+    "On success return accountId exactly as the CRM returned it, accountName as the name the CRM returned, and wasMerged true for update and false for create. Never guess a value. On failure or without a single target return {\"accountId\":\"\",\"accountName\":\"\",\"wasMerged\":false}.",
+  ].join("\n"));
 });
 
 test("two fixed steps make the pointer from that answer", () => {
