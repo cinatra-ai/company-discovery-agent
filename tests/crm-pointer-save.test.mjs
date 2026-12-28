@@ -76,7 +76,7 @@ function walkReleasedWrite(inputs, answers, save) {
       } catch {
         return { state: "failed", sent, why: `${at} stopped the run` };
       }
-      for (const [title, value] of Object.entries(made)) values.set(`${at}.${title}`, value);
+      for (const { title } of node.outputs) values.set(`${at}.${title}`, made[title]);
     }
     if (node.component_type === "MapNode") {
       const given = inputsOf(at);
@@ -203,6 +203,10 @@ const answerWith = (accountId, accountName = "Acme", wasMerged = false) => ({ [S
 const SCOPED_ID = "crm:hub%3Aeu:team%20a:42%2F7";
 const POINTER = { type: "account", external_id: "42/7", external_source: "hub:eu", external_workspace: "team a", name: "Acme" };
 
+test("the write step declares the ID and the name the CRM returned", () => {
+  assert.deepEqual(refs[STEP].outputs.map((o) => [o.title, o.type]), [["accountId", "string"], ["accountName", "string"], ["wasMerged", "boolean"]]);
+});
+
 test("a failed CRM write saves no pointer", () => {
   // The write step is a model step: its instructions name the answer for a write that failed or was not made.
   const stated = system.match(/On failure or without a single target return (\{.*\})\.$/);
@@ -231,6 +235,29 @@ test("an answer without a scoped ID stops the run and saves nothing", () => {
   for (const id of ["42", "crm:hub:42", "crm::team:42", "crm:hub:team:42\n", "crm:hub:team:4:2", " "]) {
     const run = walkReleasedWrite(RUN, answerWith(id), store().save);
     assert.deepEqual(run, { state: "failed", sent: [], why: `${READ} stopped the run` }, JSON.stringify(id));
+  }
+});
+
+test("every length of UTF-8 is decoded, at both of its ends", () => {
+  for (const text of ["\u0001", "\u007f", "\u0080", "\u07ff", "\u0800", "\ud7ff", "\ue000", "\uffff", "\u{10000}", "\u{10ffff}"]) {
+    for (const part of [encodeURIComponent(text), encodeURIComponent(text).toLowerCase()]) {
+      const run = walkReleasedWrite(RUN, answerWith(`crm:hub:team:${part}`), store().save);
+      assert.equal(run.state, "completed", part);
+      assert.equal(run.sent[0].input.rawData.external_id, text, part);
+    }
+  }
+});
+
+test("an ID with a broken escape or with bytes that are no UTF-8 stops the run and saves nothing", () => {
+  const broken = [
+    "%", "%4", "%GG", "A%2", "%80", "%C1%81", "%C0%80", "%C3", "%C3A", "%C3%28", "%E0%81%81", "%E2%82",
+    "%ED%A0%80", "%F0%80%80%80", "%F0%9F%98", "%F4%90%80%80", "%F5%80%80%80", "%FF",
+  ];
+  const ids = broken.flatMap((part) => [`crm:hub:team:${part}`, `crm:hub:${part}:42`, `crm:${part}:team:42`]);
+  for (const id of ids) {
+    assert.throws(() => decodeURIComponent(id), id);
+    const run = walkReleasedWrite(RUN, answerWith(id), store().save);
+    assert.deepEqual(run, { state: "failed", sent: [], why: `${READ} stopped the run` }, id);
   }
 });
 
