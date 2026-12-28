@@ -19,7 +19,8 @@ const SAVES = [{ mapId: "save_account_pointers", output: "crmAccounts", variable
 
 // The pointer the CRM connector saves today after each write (crm-connector,
 // src/mcp/module.ts and src/integration/pointer-writer-core.ts): this type and
-// the record and its CRM origin. The host keeps one row per type and external_id.
+// the record and its CRM origin. The host keeps one row per type, CRM,
+// workspace and external_id.
 const CONNECTOR_TYPE = {
   account: "@cinatra-ai/entity-accounts:account",
   contact: "@cinatra-ai/entity-contacts:contact",
@@ -96,13 +97,14 @@ function renderWith(value, scope) {
     : value;
 }
 
-/** The host's pointer rows: one per type and external id. */
+/** The host's pointer rows: one per type, CRM, workspace and external id, as the host's identity rule has it. */
 function store() {
   const rows = new Map();
   return {
     rows,
     save: (body) => {
-      rows.set(`${body.input.typeHint}|${body.input.rawData.external_id}`, body.input.rawData);
+      const { external_source, external_workspace, external_id } = body.input.rawData;
+      rows.set(JSON.stringify([body.input.typeHint, external_source, external_workspace, external_id]), body.input.rawData);
       return true;
     },
   };
@@ -227,4 +229,12 @@ test("a save that fails three times fails the run; the next run lists the found 
 
   walkReleasedWrite({ ...RUN, cinatra_run_id: "run-3" }, successAnswer(ACCOUNT.name, true), host.save);
   assert.equal(host.rows.size, 1, "a third run saved a second pointer");
+});
+
+test("the same record ID in two CRM workspaces gives two pointers", () => {
+  const host = store();
+  for (const workspace of ["team a", "team b"]) {
+    assert.equal(walkReleasedWrite(RUN, answerWith([{ ...ACCOUNT, workspace }]), host.save).state, "completed");
+  }
+  assert.deepEqual([...host.rows.values()].map((r) => [r.external_workspace, r.external_id]), [["team a", ACCOUNT.id], ["team b", ACCOUNT.id]]);
 });
