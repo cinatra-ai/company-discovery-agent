@@ -128,6 +128,20 @@ test("only a single approved revision of the filed company reaches the publish c
   }
 });
 
+test("an approval that names the filed item by a malformed ID is refused, also when both IDs are the same", () => {
+  const approve = (artifactId, representationRevisionId) => extract(steps.review_answer_check, {
+    artifactId, recordId: "",
+    answer: JSON.stringify({ approved: true, review: { envelopeVersion: 1, decision: "approved", targets: [{ artifactId, representationRevisionId }] } }),
+  });
+  assert.equal(approve("company-1", "revision-1").verdict, "approved");
+  for (const bad of ["", " ", "company 1", " company-1", "company-1 ", "company-1\n", "\ncompany-1", "company\n1", 1, null]) {
+    for (const ids of [[bad, "revision-1"], ["company-1", bad]]) {
+      const { verdict, targets } = approve(...ids);
+      assert.deepEqual([verdict, targets], ["refused", []], JSON.stringify(ids));
+    }
+  }
+});
+
 test("the card shows the item alone and the only write names nothing else", () => {
   const write = steps.write_company;
   const meta = write.metadata.cinatra;

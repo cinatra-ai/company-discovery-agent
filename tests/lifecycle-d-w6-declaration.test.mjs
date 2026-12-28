@@ -118,6 +118,7 @@ test("the manifest names what the run files and needs", () => {
   assert.equal(artifactDependencies.length, 1);
   assert.equal(artifactDependencies[0].packageName, extension);
   assert.equal(artifactDependencies[0].requirement, "required");
+  assert.equal(artifactDependencies[0].versionConstraint.range, "^0.1.1");
   assert.equal(cinatra.declaredTables, undefined);
   const crm = cinatra.dependencies.find((d) => d.packageName === "@cinatra-ai/crm-connector");
   assert.equal(crm.versionConstraint.range, "^0.1.7");

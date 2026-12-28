@@ -223,19 +223,34 @@ test("the flow programs use these patterns and no others, and each check of a va
   const CRM_ID = String.raw`\\Acrm:[^:\\s]+:[^:\\s]*:[^:\\s]+\\z`;
   const UTF8 = String.raw`\\A([^%]|%[0-7][0-9a-f]|%(c[2-9a-f]|d[0-9a-f])%[89ab][0-9a-f]|%e0%[ab][0-9a-f]%[89ab][0-9a-f]|%e[1-9a-cef](%[89ab][0-9a-f]){2}|%ed%[89][0-9a-f]%[89ab][0-9a-f]|%f0%[9ab][0-9a-f](%[89ab][0-9a-f]){2}|%f[1-3](%[89ab][0-9a-f]){3}|%f4%8[0-9a-f](%[89ab][0-9a-f]){2})*\\z`;
   const NOT_BLANK = String.raw`\\S`;
-  // One check reads the CRM IDs in every step: the escapes of an ID and what is decoded, then the form.
+  const NO_SPACE = String.raw`\\A\\S+\\z`;
+  // One check reads the CRM IDs in both programs: the escapes of an ID and what is decoded, then the form.
   const ID = ["(?<s>(%[0-9A-Fa-f]{2})+)", "%(..)", UTF8, CRM_ID, ":"];
+  // Each program for itself, in the order it has them.
   const patterns = {};
   for (const [id, step] of Object.entries(refs)) {
-    const found = Object.values(step.output_values ?? {}).flatMap((program) => [...program.matchAll(/"((?:[^"\\]|\\.)*)"/g)]
-      .filter((m) => /\b(?:test|match|capture|scan|splits?|g?sub)\($/.test(program.slice(0, m.index))).map((m) => m[1]));
-    if (found.length > 0) patterns[id] = [...new Set(found)].sort();
+    for (const [title, program] of Object.entries(step.output_values ?? {})) {
+      const found = [...program.matchAll(/"((?:[^"\\]|\\.)*)"/g)]
+        .filter((m) => /\b(?:test|match|capture|scan|splits?|g?sub)\($/.test(program.slice(0, m.index))).map((m) => m[1]);
+      if (found.length > 0) patterns[`${id}.${title}`] = found;
+    }
   }
   assert.deepEqual(patterns, {
-    company_record: [...ID, NOT_BLANK, String.raw`\\A\\s+|\\s+\\z`].sort(),
-    review_answer_check: [NOT_BLANK, String.raw`\\A\\S+\\z`].sort(),
-    account_pointer: [...ID].sort(),
+    "company_record.verdict": [...ID, String.raw`\\A\\s+|\\s+\\z`, NOT_BLANK],
+    "company_record.title": [NOT_BLANK],
+    // The ID of the item, then the ID of its version.
+    "review_answer_check.verdict": [NO_SPACE, NO_SPACE],
+    "review_answer_check.targets": [NO_SPACE, NO_SPACE],
+    "review_answer_check.update": [NOT_BLANK],
+    "account_pointer.crmAccounts": ID,
   });
+});
+
+test("the verdict and the targets come from the same check of the review", () => {
+  const { verdict, targets } = refs.review_answer_check.output_values;
+  const [ending, all] = [' if approved == [] then "refused" else "approved" end', " approved"];
+  assert.ok(verdict.endsWith(ending) && targets.endsWith(all));
+  assert.equal(verdict.slice(0, -ending.length), targets.slice(0, -all.length));
 });
 
 test("each connection leads from an output its step declares to an input its step declares", () => {

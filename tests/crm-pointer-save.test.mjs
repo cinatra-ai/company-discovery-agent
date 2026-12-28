@@ -68,7 +68,8 @@ test("a write that failed gives no pointer, and an answer without a whole scoped
     "42", "crm:hub:42", "crm::team:42", "crm:hub:team:4:2", " ", "xcrm:hub:team:42",
     "crm:hub:team:42\n", "crm:hub:team:42\nx", "\ncrm:hub:team:42", "x\ncrm:hub:team:42",
   ];
-  for (const id of ids) assert.throws(() => pointers(id), /the CRM gave no valid ID/, JSON.stringify(id));
+  // The error message also holds the program, so the reason is read from what jq wrote.
+  for (const id of ids) assert.throws(() => pointers(id), (error) => /the CRM gave no valid ID/.test(error.stderr), JSON.stringify(id));
 });
 
 test("the map step runs one objects_save call per account, with these connections and no others", () => {
