@@ -87,9 +87,17 @@ test("a web result whose row holds a CRM ID is not filed", () => {
   const web = (original) => extract(steps.company_record, { name: "Acme", domain: "example.com", sourceProvider: "web", original });
   assert.equal(web({ url: "https://example.com", text: "crm: tools for sales" }).verdict, "found");
   assert.equal(web({ url: "https://example.com", text: "crm: sales: service: support" }).verdict, "found");
-  for (const original of [{ id }, { id: ` ${id}\n` }, { id, name: "Acme" }, { url: "https://example.com", accountId: id }, { hits: [{ account: { id } }] }]) {
+  for (const original of [{ id }, { id: ` ${id}\n` }, { id, name: "Acme" }, { url: "https://example.com", accountId: id }, { hits: [{ account: { id } }] },
+    { accounts: { [id]: { name: "Acme" } } }, { [` ${id}\n`]: null }, { hits: [[{ [id]: 1 }], [[id]]] }]) {
     assert.equal(next("company_branch", web(original).verdict), "no_company", JSON.stringify(original));
   }
+  // The same for any other field of the result.
+  for (const more of [{ id }, { website: id }, { ids: [[id]] }, { accounts: { [id]: true } }]) {
+    const row = { name: "Acme", domain: "example.com", sourceProvider: "web", original: { url: "https://example.com" }, ...more };
+    assert.equal(extract(steps.company_record, row).verdict, "empty", JSON.stringify(more));
+  }
+  // Numbers and other names are no CRM ID.
+  assert.equal(web({ id: 42, ids: [[42, null, true]], crm: { workspace: 42 } }).verdict, "found");
   const crm = (value) => extract(steps.company_record, { name: "Acme", domain: "example.com", sourceProvider: "crm", original: { id: value } }).verdict;
   assert.equal(crm(id), "found");
   for (const bad of [`${id} `, `${id}\n`, "crm:provider:workspace:%GG", "crm:provider:workspace:%C1%81", "crm:provider:42", `x${id}`, `x\n${id}`]) assert.equal(crm(bad), "empty", JSON.stringify(bad));

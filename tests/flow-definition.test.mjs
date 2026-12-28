@@ -218,6 +218,47 @@ test("only the approval path reaches the CRM write and pointer save", () => {
   ]);
 });
 
+/**
+ * The first argument of each call in a jq program that takes a pattern, in order. The program is read
+ * token by token, so spaces, line breaks and comments make no difference, and text inside a string is
+ * no call. An argument that is anything but one plain string is given with a "code: " in front.
+ */
+const TAKES_PATTERN = new Set(["test", "match", "capture", "scan", "split", "splits", "sub", "gsub"]);
+function patternsOf(program) {
+  const tokens = [...program.matchAll(/#[^\n]*|"(?:[^"\\]|\\[\s\S])*"|[.$@]?[A-Za-z_]\w*|\s+|[\s\S]/g)].map((m) => m[0]).filter((t) => !/^(#|\s)/.test(t));
+  const found = [];
+  tokens.forEach((name, i) => {
+    if (!TAKES_PATTERN.has(name) || tokens[i + 1] !== "(") return;
+    const argument = [];
+    for (let depth = 0, at = i + 2; at < tokens.length; at += 1) {
+      if (depth === 0 && (tokens[at] === ")" || tokens[at] === ";")) break;
+      if ("([{".includes(tokens[at])) depth += 1;
+      if (")]}".includes(tokens[at])) depth -= 1;
+      argument.push(tokens[at]);
+    }
+    const [text] = argument;
+    const plain = argument.length === 1 && text.startsWith('"') && !text.includes("\\(");
+    found.push(plain ? text.slice(1, -1) : `code: ${argument.join(" ")}`);
+  });
+  return found;
+}
+
+test("every call that takes a pattern is found, however it is written", () => {
+  const program = 'def x: test("a"); x';
+  assert.deepEqual(patternsOf(program), ["a"]);
+  for (const [more, pattern] of [
+    ['test( "b" )', "b"], ['test (\n\t"b"; "i")', "b"], ['test # why\n ( # "c"\n "b")', "b"], ['gsub("b"; "c")', "b"], ['[ .[] | match("b") ]', "b"],
+    ["test($b)", "code: $b"], ['test("b" + "c")', 'code: "b" + "c"'], ['test(("b"))', 'code: ( "b" )'], ['test("\\(.b)")', 'code: "\\(.b)"'], ['test(["b", "i"])', 'code: [ "b" , "i" ]'],
+  ]) {
+    assert.deepEqual(patternsOf(`${program} | ${more}`), ["a", pattern], more);
+  }
+  for (const none of ['"test(\\"b\\")"', "# test(\"b\")", ".test", "$test", 'contest("b")']) assert.deepEqual(patternsOf(`${program} | ${none}`), ["a"], none);
+  // So one more pattern in a program of the flow is one more entry in the list below.
+  for (const step of Object.values(refs)) {
+    for (const own of Object.values(step.output_values ?? {})) assert.deepEqual(patternsOf(`${own} | test( "unexpected" )`), [...patternsOf(own), "unexpected"]);
+  }
+});
+
 test("the flow programs use these patterns and no others, and each check of a value is held to the whole text", () => {
   // The flow has them as jq text, so each backslash stands twice.
   const CRM_ID = String.raw`\\Acrm:[^:\\s]+:[^:\\s]*:[^:\\s]+\\z`;
@@ -230,8 +271,7 @@ test("the flow programs use these patterns and no others, and each check of a va
   const patterns = {};
   for (const [id, step] of Object.entries(refs)) {
     for (const [title, program] of Object.entries(step.output_values ?? {})) {
-      const found = [...program.matchAll(/"((?:[^"\\]|\\.)*)"/g)]
-        .filter((m) => /\b(?:test|match|capture|scan|splits?|g?sub)\($/.test(program.slice(0, m.index))).map((m) => m[1]);
+      const found = patternsOf(program);
       if (found.length > 0) patterns[`${id}.${title}`] = found;
     }
   }
