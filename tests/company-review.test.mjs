@@ -79,7 +79,8 @@ test("a web result whose row holds a CRM ID is not filed", () => {
     assert.equal(next("company_branch", web(original).verdict), "no_company", JSON.stringify(original));
   }
   const crm = (value) => extract(steps.company_record, { name: "Acme", domain: "example.com", sourceProvider: "crm", original: { id: value } }).verdict;
-  assert.deepEqual([crm(id), crm(`${id} `), crm(`${id}\n`)], ["found", "empty", "empty"]);
+  assert.equal(crm(id), "found");
+  for (const bad of [`${id} `, `${id}\n`, "crm:provider:workspace:%GG", "crm:provider:workspace:%C1%81", "crm:provider:42"]) assert.equal(crm(bad), "empty", JSON.stringify(bad));
 });
 
 test("only a single approved revision of the filed company reaches the publish card", () => {
@@ -106,7 +107,8 @@ test("only a single approved revision of the filed company reaches the publish c
     "", "invalid", JSON.stringify({ approved: false, review }),
     JSON.stringify({ review: { ...review, decision: "rejected" } }),
     ...[{ decision: "rejected" }, { envelopeVersion: 2 }, { targets: [] }, { targets: [target, target] },
-      { targets: [{ ...target, artifactId: "another" }] }, { targets: [{ ...target, representationRevisionId: " " }] }]
+      { targets: [{ ...target, artifactId: "another" }] }, { targets: [{ ...target, representationRevisionId: " " }] },
+      ...["regenerated\n", "\nregenerated", "re generated"].map((representationRevisionId) => ({ targets: [{ ...target, representationRevisionId }] }))]
       .map((patch) => JSON.stringify({ approved: true, review: { ...review, ...patch } })),
   ]) {
     const refused = check(answer);
