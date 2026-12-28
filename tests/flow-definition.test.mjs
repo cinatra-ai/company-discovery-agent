@@ -226,3 +226,18 @@ test("the flow programs use these patterns and no others, and each check of a va
     account_pointer: [...ID].sort(),
   });
 });
+
+test("each connection leads from an output its step declares to an input its step declares", () => {
+  const titles = (list) => (list ?? []).map((entry) => entry.title);
+  // The end step gives what it gets; a map step gets the inputs of its flow under their "iterated_" names.
+  const gets = (step) => step.component_type === "EndNode" ? titles(step.outputs)
+    : step.component_type === "MapNode" ? titles(refs[step.subflow.$component_ref].inputs).map((title) => `iterated_${title}`) : titles(step.inputs);
+  for (const part of [oas, refs.save_one_account]) {
+    const steps = part.$referenced_components;
+    for (const e of part.data_flow_connections) {
+      const [from, to] = [steps[e.source_node.$component_ref], steps[e.destination_node.$component_ref]];
+      assert.ok(titles(from.component_type === "StartNode" ? from.inputs : from.outputs).includes(e.source_output), `${from.id} does not declare ${e.source_output}`);
+      assert.ok(gets(to).includes(e.destination_input), `${to.id} does not declare ${e.destination_input}`);
+    }
+  }
+});

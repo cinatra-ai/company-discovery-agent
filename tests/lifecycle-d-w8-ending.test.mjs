@@ -83,6 +83,7 @@ test("(19) a failed, found or created run ends in plain language", () => {
 test("an empty search and a refused review each end with one sentence", () => {
   assert.equal(refs.no_company.message, "No company was found.");
   assert.equal(refs.refuse_review.data.tool, "run_refuse");
+  assert.equal(refs.refuse_review.data.agent_run_id, "{{ cinatra_run_id }}");
   assert.equal(refs.refuse_review.data.input.sentence, refs.review_not_approved.message);
   assert.equal(refs.review_not_approved.message, "The review did not approve a company revision, so nothing was written to the CRM.");
 });
