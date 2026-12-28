@@ -82,10 +82,13 @@ test("(19) a failed, found or created run ends in plain language", () => {
 
 test("an empty search and a refused review each end with one sentence", () => {
   assert.deepEqual(nodesOfType("OutputMessageNode").map((node) => node.id).sort(), ["discovery_summary", "no_company", "review_not_approved"]);
+  assert.deepEqual(refs.no_company.inputs, [{ title: "unavailable", type: "boolean", default: false }]);
   assert.equal(
     refs.no_company.message,
-    "No company account was found or created: the run needs the company's name or its domain, " +
-      "and a connected CRM to search and to write the account in.",
+    "{# pyagentspec-input-hint (do not remove): {{ unavailable }} #}" +
+      "{% if unavailable %}No company account was found or created: the run needs the company's name or its domain, " +
+      "and a connected CRM to search and to write the account in." +
+      "{% else %}No company account was found or created.{% endif %}",
   );
   assert.equal(refs.refuse_review.data.tool, "run_refuse");
   assert.equal(refs.refuse_review.data.agent_run_id, "{{ cinatra_run_id }}");

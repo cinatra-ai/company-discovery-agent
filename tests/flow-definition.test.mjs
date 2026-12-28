@@ -187,6 +187,7 @@ test("only the approval path reaches the CRM write and pointer save", () => {
     "company_record.recordId > review_answer_wrap.recordId",
     "company_record.sourceProvider > keep_original.sourceProvider",
     "company_record.title > file_company.title",
+    "company_record.unavailable > no_company.unavailable",
     "company_record.verdict > company_branch.verdict",
     "discover.result > company_record.text",
     "file_company.artifactId > keep_original.artifactId",
