@@ -65,12 +65,6 @@ test("the manifest claims a gate only when the flow has one", () => {
   if (claimed) assert.equal(real, true);
 });
 
-// ---------------------------------------------------------------------------
-// 6d — the form shows the one thing the person supplies, and 6e — this agent
-// declares nothing: the account it finds or patches is a CRM row, not an
-// artifact.
-// ---------------------------------------------------------------------------
-
 test("6d — the form shows the domain the person supplies", () => {
   const meta = startMeta().metadata?.cinatra ?? {};
   const hidden = new Set(meta.hidden ?? []);
@@ -83,9 +77,52 @@ test("6d — the visible field is the one the form draws", () => {
   assert.equal((startMeta().metadata?.cinatra?.required ?? []).includes("domain"), true);
 });
 
-test("6e — nothing declared: no produces, no binding, no artifact edge", () => {
-  assert.equal(cinatra.produces, undefined);
-  assert.equal(oas.metadata?.cinatra?.produces, undefined);
+/** The steps that the connections lead through: each branching step takes the named branch, or its default. */
+function path(...taken) {
+  const steps = [];
+  for (let at = oas.start_node.$component_ref; at; ) {
+    assert.ok(!steps.includes(at), `${at} runs twice`);
+    steps.push(at);
+    const out = oas.control_flow_connections.filter((e) => e.from_node.$component_ref === at);
+    const edge = out.length > 1 ? out.find((e) => taken.includes(e.from_branch)) ?? out.find((e) => e.from_branch === "default") : out[0];
+    at = edge?.to_node.$component_ref;
+  }
+  return steps;
+}
+
+/** Every step that names the tool, in subflows too: a fixed call, or a model step that may call it. */
+function stepsWithTool(tool, value = oas, found = []) {
+  if (Array.isArray(value)) for (const v of value) stepsWithTool(tool, v, found);
+  else if (value && typeof value === "object") {
+    if (value.data?.tool === tool || value.metadata?.cinatra?.tools?.includes(tool)) found.push(value.id);
+    for (const v of Object.values(value)) stepsWithTool(tool, v, found);
+  }
+  return found;
+}
+
+test("the connections lead through one filing step when the search found something, and through none when it did not", () => {
+  const filing = stepsWithTool("artifact_materialize");
+  assert.deepEqual(filing, ["file_company"]);
+  const calls = (...taken) => path(...taken).filter((id) => filing.includes(id)).length;
+  assert.equal(calls("found", "approved"), 1);
+  assert.equal(calls("found"), 1, "a refused review");
+  assert.equal(calls(), 0, "an empty search");
+  assert.ok(path("found", "approved").includes("write_company"));
+  assert.ok(path().includes("no_company"));
+});
+
+test("the manifest names what the run files and needs", () => {
+  const extension = "@cinatra-ai/crm-artifacts";
+  assert.deepEqual(cinatra.produces, [{ extension, objectTypeId: extension + ":company" }]);
   assert.deepEqual(bindings, []);
-  assert.deepEqual(artifactDependencies, []);
+  assert.equal(artifactDependencies.length, 1);
+  assert.equal(artifactDependencies[0].packageName, extension);
+  assert.equal(artifactDependencies[0].requirement, "required");
+  assert.equal(artifactDependencies[0].versionConstraint.range, "^0.1.1");
+  assert.equal(cinatra.declaredTables, undefined);
+  const crm = cinatra.dependencies.find((d) => d.packageName === "@cinatra-ai/crm-connector");
+  assert.equal(crm.versionConstraint.range, "^0.1.7");
+  assert.equal(cinatra.hasApprovalGates, true);
+  assert.equal(cinatra.riskLevel, "low");
+  assert.deepEqual(approvalNodes(oas), ["review_company"]);
 });
